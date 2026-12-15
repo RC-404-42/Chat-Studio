@@ -79,6 +79,7 @@ function mapPicture(x,y,w,h){
 function layout(list=messages()){
  barH=p.header?(p.statusBar?80:50):p.statusBar?30:0;footH=p.footer?57:0;
  if(p.inbox){if(p.header)barH+=45;return inboxLayout(list)}
+ const sources=new Map(dialogMessages().filter(m=>m.type!=='date').map(m=>[m.key,m]));
  let y=14;rows=[];let prev=null;
  for(let m of list){
  let mine=m.from===p.me,group=p.mode==='group',same=prev&&prev.type!=='date'&&prev.from===m.from&&prev.time===m.time&&p.merge;
@@ -96,9 +97,11 @@ function layout(list=messages()){
  else if(m.type==='pay'){h=112}
  else if(m.type==='call'){w=191;h=65}
  else if(m.type==='file'){h=m.detail?83:72}
+ const quote=m.type==='text'&&m.reply?quoteInfo(sources.get(m.reply)):null;
+ if(quote){w=Math.max(w,quote.width);h+=58}
  if(mine&&m.type!=='date')x=W-w-14;
  if(rows.length)y+=same&&m.type!=='date'?Math.max(1,Math.round(p.gap*5/13)):p.gap;
- rows.push({m,x,y:y+off,top:y,w,h,lines,img,mine,same,name,lh});y+=off+h;prev=m
+ rows.push({quote,m,x,y:y+off,top:y,w,h,lines,img,mine,same,name,lh});y+=off+h;prev=m
  }
  bodyH=Math.max(604,y+18);H=barH+bodyH+footH
 }
@@ -138,14 +141,14 @@ function bodyDraw(start=0,end=bodyH){
  }
  let a=person(m.from),c=mine?out:inc,t=mine?ofg:(palette()[9]||fg);
  if(!mine&&p.avatars&&!same)drawImg(getImage(a.pic),11,r.top,36,36,18);
- if(name){ctx.save();ctx.shadowColor=!light?'#0009':'#fff';ctx.shadowBlur=3;label(a.name+(p.ids?'  @'+a.id:''),x+2,r.top+9,13,nick,600,'left',290,'title');ctx.restore()}
+ if(name){ctx.save();ctx.shadowColor=!light?'#0009':'#fff';ctx.shadowBlur=3;label(a.name+(p.ids&&a.id?'  @'+a.id:''),x+2,r.top+9,13,nick,600,'left',290,'title');ctx.restore()}
  let tx=mine?x-7:x+w+7,side=mine?'right':'left';
  ctx.save();ctx.shadowColor=!light?'#000b':'#fff';ctx.shadowBlur=3;
  if(p.times)label(clock(m.time),tx,y+h-7,11,meta,400,side,Math.max(16,mine?tx-5:W-tx-5),'time');
  if(mine&&m.read&&p.reads)label('已讀'+(p.mode==='group'?' '+Math.min(readLimit(),m.n):''),tx,y+h-(p.times?21:7),11,meta,400,side,Math.max(16,mine?tx-5:W-tx-5),'time');ctx.restore();
  if(m.type==='sticker'){drawImg(img,x,y,w,h,0,true);continue}
- let rad=p.round;box(x,y,w,h,mine?[rad,same?rad:5,rad,rad]:[same?rad:5,rad,rad,rad],c);
- if(m.type==='text'){drawRich(lines,x,y,lh,t,mine);continue}
+ box(x,y,w,h,bubbleCorners(mine,same),c);
+ if(m.type==='text'){if(r.quote)drawQuote(r,t);drawRich(lines,x,y+(r.quote?58:0),lh,t,mine);continue}
  if(['gift','voice','photo'].includes(m.type)){extraCard(r,c,t);continue}
  ctx.save();ctx.clip();
  if(m.type==='loc'){
@@ -162,4 +165,24 @@ function bodyDraw(start=0,end=bodyH){
  if(!call&&m.detail)label(m.detail,x+66,y+h/2+21,12,t,400,'left',w-76)
  }ctx.restore()
  }
+}
+
+function quoteInfo(source){
+ const a=source&&person(source.from);
+ const name=a?.name||'原訊息無法顯示',body=a?summary(source).replace(/\s+/g,' ').trim().slice(0,180):'已刪除或不在此對話中';
+ font(13,600,'title');const w=ctx.measureText(name).width;
+ font(13,400,'message');
+ return {name,body,pic:a?.pic,width:Math.ceil(Math.min(237,Math.max(144,64+w,64+ctx.measureText(body).width)))}
+}
+function drawQuote({quote:q,x,y,w},ink){
+ ctx.save();
+ circle(x+27,y+29,15,ink+'21');
+ drawImg(getImage(q.pic),x+12,y+14,30,30,15);
+ label(q.name,x+51,y+20,13,ink,600,'left',w-63,'title');
+ ctx.globalAlpha=.7;label(q.body,x+51,y+39,13,ink,400,'left',w-63,'message');
+ ctx.globalAlpha=.15;box(x,y+57,w,1,0,ink);ctx.restore()
+}
+function bubbleCorners(mine,same){
+ const r=p.round, facing=same?r:0;
+ return mine?[r,facing,r,r]:[facing,r,r,r]
 }

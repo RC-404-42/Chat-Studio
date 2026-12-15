@@ -1,15 +1,30 @@
 'use strict';
 // The first eight colors follow the original palette order. The extra colors
 // separate incoming text and inbox paper from the header and bubbles.
-const colorNames=['聊天底色','上下欄','對方氣泡','我的氣泡','介面文字','我的文字','次要文字','強調色','對方文字','列表底色','發話暱稱','時間與已讀','聊天室名稱','列表摘要'];
+const colorNames=['聊天底色','上下欄','對方氣泡','我的氣泡','介面文字','我的文字','次要文字','強調色','對方文字','列表底色','發話暱稱','時間與已讀','聊天室名稱','列表摘要','對方・標記','對方・網址','我・標記','我・網址'];
+// Light and dark ink variants retain the hue of each theme.
+const richInks=[
+ ['#80f4cf','#005145'],['#9ad4ff','#073e84'],['#ffda99','#613605'],
+ ['#ffacd7','#81204e'],['#cbceff','#37395e'],['#00634d','#00513c'],
+ ['#075eaf','#073f83'],['#974400','#7e3600'],['#b02b62','#8a1746'],
+ ['#6841b7','#48259a'],['#14608c','#125b40']
+];
+function extendColors(a){
+ if(!Array.isArray(a)||a.length!==14||!a.every(isColor))return a;
+ const ink=bg=>contrastInk(bg,a[7]);
+ return [...a,ink(a[2]),ink(a[2]),ink(a[3]),ink(a[3])]
+}
+function highlightInk(mine,type){
+ return p.theme===11?p.customColors[(mine?16:14)+type-1]:richInks[p.theme][+mine]
+}
 const isColor=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
 const validColors=a=>Array.isArray(a)&&a.length===colorNames.length&&a.every(isColor);
 function presetColors(i){
- const a=palettes[i];return [...a.slice(1),a[5],i<5?a[1]:a[3],a[5],a[7],a[5],a[7]]
+ const a=palettes[i];return [...a.slice(1),a[5],i<5?a[1]:a[3],a[5],a[7],a[5],a[7],...richInks[i].flatMap(c=>[c,c])]
 }
 function storedColors(){
  try{
-  const a=JSON.parse(localStorage.getItem('chatStudio:colors:'+location.pathname));
+  const a=extendColors(JSON.parse(localStorage.getItem('chatStudio:colors:'+location.pathname)));
   if(validColors(a))return a
  }catch{}
  return presetColors(6)
@@ -35,7 +50,7 @@ function contrastInk(bg,ink){
 }
 function fixInk(){
  const a=p.customColors.slice(),base=canvasBase(),paper=p.wall==='none'&&p.solid?p.solid:a[9];
- for(const [i,bg] of [[9,a[2]],[6,a[3]],[5,a[1]],[7,a[1]],[11,base],[12,base],[13,paper],[14,paper]])
+ for(const [i,bg] of [[9,a[2]],[6,a[3]],[5,a[1]],[7,a[1]],[11,base],[12,base],[13,paper],[14,paper],[15,a[2]],[16,a[2]],[17,a[3]],[18,a[3]]])
   a[i-1]=contrastInk(bg,a[i-1]);
  if(a.every((c,i)=>c===p.customColors[i]))return toast('文字和底色已有足夠對比');
  record();p.customColors=a;rememberColors();changed();toast('已調整低對比文字，可按復原')
@@ -53,7 +68,7 @@ function colorControls(){
  <p class="hint">點色塊或輸入 HEX 色碼。修改會自動存入第 12 格，可按復原。</p>
  ${p.wall==='none'&&p.solid?'<div class="colorOverride">目前使用獨立底色。'+btn('solid:default','undo','跟隨配色','bare')+'</div>':''}
  ${btn('fixInk','palette','調整文字對比','full')}
- ${[3,9,4,6,1,11,12,2,5,7,8,10,13,14].map(i=>colorField(i,colorNames[i-1],p.customColors[i-1])).join('')}
+ ${[3,9,15,16,4,6,17,18,1,11,12,2,5,7,8,10,13,14].map(i=>colorField(i,colorNames[i-1],p.customColors[i-1])).join('')}
  </div>`;
  return `<div class="block"><div class="between"><h3>聊天室配色</h3><small>${palette()[0]}</small></div><div class="swatches">${cards}</div>${edit}</div>`
 }

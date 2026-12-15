@@ -240,3 +240,17 @@ dialog.manager{width:min(665px,96vw);padding:18px}
 
 .colorOverride{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .colorOverride button{font-size:12px;color:var(--mint);padding:0 3px}
+.letters,.quoteBar{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--input)}
+.letters{display:grid;gap:12px;font-size:14px}
+.letters label:not(.field),.chips,.quoteBar{display:flex;align-items:center;gap:10px}
+.letters input[type=color]{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:2px;width:48px;height:35px}
+.letters input[type=range]{flex:1;min-width:0}
+.chips{justify-content:space-between;gap:5px}
+.chips button{width:min(30px,9vw);height:auto;aspect-ratio:1;border:1px solid #ffffff30;border-radius:50%;padding:0}
+.quoteLink,.quoteLine{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;flex:1;text-align:left;gap:2px}
+.quoteLink{background:none;border:0;height:auto;padding:0}
+.quoteLink strong{color:var(--mint)}
+.quoteLine span,.quoteLink span{color:var(--muted);font-weight:400;font-size:13px}
+.quoteBar{border-left:3px solid var(--mint);padding:8px 8px 8px 12px}
+#replyList{max-height:52dvh;overflow:auto}
+#replyList small{flex:none}

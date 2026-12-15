@@ -104,9 +104,10 @@ function richLines(body,s){
  ctx.restore();measured.set(id,lines);return lines
 }
 function drawRich(lines,x,y,lh,color,mine){
- const ink=lightColor(palette()[mine?4:3])?'#034fa3':'#88d5ff';
+
  lines.forEach((l,i)=>{const cy=y+9+lh*(.5+i);
  for(let a of l.runs){
+  const ink=a.type?highlightInk(mine,a.type):color;
   messageText(a.text,x+12+a.x,cy,p.size,a.type?ink:color,a.type===1?700:400);
   if(a.type===2)box(x+12+a.x,cy+p.size*.55,a.width,1,0,ink)
  }})
@@ -257,7 +258,7 @@ function listRecords(){
  const {filter,q,reverse,chosen}=manager;
  const counts=new Map();
  if(manager.roles)for(const m of p.msg)if(m.type!=='date')counts.set(m.from,(counts.get(m.from)||0)+1);
- let view=manager.roles?p.people.filter(a=>(!filter||counts.has(a.key)===(filter==='talk'))&&(a.name+' @'+a.id).toLowerCase().includes(q)):messages().filter(m=>(!filter||(p.inbox?m[filter]:filter===m.type))&&[author(m),summary(m),m.time,m.title,kinds[m.type]].join(' ').toLowerCase().includes(q));
+ let view=manager.roles?p.people.filter(a=>(!filter||counts.has(a.key)===(filter==='talk'))&&(a.name+(a.id?' @'+a.id:'')).toLowerCase().includes(q)):messages().filter(m=>(!filter||(p.inbox?m[filter]:filter===m.type))&&[author(m),summary(m),m.time,m.title,kinds[m.type]].join(' ').toLowerCase().includes(q));
  if(reverse)view.reverse();manager.view=view;
  const area=$('#records'),old=area.scrollTop;
  area.innerHTML=view.map((m,i)=>{
@@ -266,7 +267,7 @@ function listRecords(){
  const info=roles?(p.me===m.key?'我 · ':'')+(counts.get(m.key)||0)+' 則':m.type==='date'?'':m.time+' · '+(p.inbox?(m.pin?'釘選 · ':'')+(m.muted?'靜音 · ':'')+'未讀 '+m.n:kinds[m.type]);
  return `<div data-item="${m.key}" class="record ${(roles?m.key:m.from)===p.me?'self':''}">
  <input type="checkbox" data-pick="${m.key}" aria-label="選取第 ${i+1} 列" ${chosen.has(m.key)?'checked':''}>
- <button class="recordText" data-do="${edit}">${pic?'<img class="av" alt="" src="'+e(pic)+'">':''}<span class="recBody"><span class="truncate">${e(title)} <small>${e(info)}</small></span><span class="truncate">${e(roles?'@'+m.id:summary(m))}</span></span></button>
+ <button class="recordText" data-do="${edit}">${pic?'<img class="av" alt="" src="'+e(pic)+'">':''}<span class="recBody"><span class="truncate">${e(title)} <small>${e(info)}</small></span><span class="truncate">${e(roles?(m.id?'@'+m.id:'未設定 ID'):summary(m))}</span></span></button>
  <div class="recActions">${btn('copyRow:'+m.key,'copy','','bare','複製')+btn(edit,'pen','','bare','編輯')+btn('dropRow:'+m.key,'trash','','bare danger','刪除',roles&&p.people.length<=2)+btn('upRow:'+m.key,'up','','bare','上移',!i)+btn('downRow:'+m.key,'down','','bare','下移',i===view.length-1)}<span class="handle" draggable="true" title="拖曳排序">${ic('grip')}</span></div></div>`
  }).join('')||'<p class="hint">沒有符合條件的項目</p>';
  area.scrollTop=old;syncSelection()
@@ -321,7 +322,7 @@ function removePeople(keys){
 function copyPerson(key){
  const a=person(key),base=a.id.slice(0,48);let n=2;
  while(p.people.some(b=>b.id.toLowerCase()===(base+'_'+n).toLowerCase()))n++;
- record();p.people.splice(p.people.indexOf(a)+1,0,{...a,key:uid(),name:a.name.slice(0,55)+' 副本',id:base+'_'+n});
+ record();p.people.splice(p.people.indexOf(a)+1,0,{...a,key:uid(),name:a.name.slice(0,55)+' 副本',id:base?base+'_'+n:''});
  if(p.groupTotal)p.groupTotal=groupSize();updateList()
 }
 function bulkRemove(keys){
@@ -380,4 +381,60 @@ function installExtras(){
  });
  $('#veil').onclick=()=>{leaveEdit();device('studio')};
  for(const pane of [$('#setup'),$('#compose')])pane.addEventListener('scroll',()=>{if(!pane.classList.contains('floating'))closeTimes()})
+}
+
+// Keep a PNG alongside the editable initials so avatars remain portable.
+const letterDefaults=()=>({text:'',bg:'#566473',ink:'#ffffff',size:48});
+function validLetters(v){
+ return typeof v.text==='string'&&v.text.length<=32&&isColor(v.bg)&&isColor(v.ink)&&Number.isInteger(v.size)&&v.size>=20&&v.size<=76
+}
+function letterImage(a){
+ const {text,bg,ink,size}=a.letters;
+ const str=text.trim()||split(a.name.trim().slice(0,64))[0]||'字';
+ const tile=document.createElement('canvas');tile.width=tile.height=256;
+ const g=tile.getContext('2d');
+ g.fillStyle=bg;g.fillRect(0,0,256,256);
+ const set=s=>g.font='600 '+s+'px '+emojiStack()+fontStack;
+ set(size*2.56);
+ set(size*2.56*Math.min(1,205/Math.max(1,g.measureText(str).width)));
+ g.textAlign='center';g.textBaseline='alphabetic';g.fillStyle=ink;
+ const m=g.measureText(str);
+ g.fillText(str,128,128+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+ return tile.toDataURL('image/png')
+}
+function avatarControls(a){
+ const v=a.letters;
+ if(!v)return btn('letters','text','使用文字頭像','full');
+ const chips=['566473','366bb0','397882','70629c','a85475','b26348','393c49'];
+ return `<div class="letters">
+ ${field('頭像文字','text',v.text,'留空自動取暱稱首字','letter','text','maxlength="32"')}
+ <div class="row"><label>底色<input type="color" id="letterBg" data-letter="bg" value="${v.bg}"></label>
+ <label>字色<input type="color" data-letter="ink" value="${v.ink}"></label></div>
+ <div class="chips">${chips.map(c=>'<button data-do="letterBg:'+c+'" style="background:#'+c+'" aria-label="底色 #'+c+'"></button>').join('')}</div>
+ <label class="line">字級<input type="range" min="20" max="76" data-letter="size" value="${v.size}"></label></div>`
+}
+function previewLetters(){
+ if(dialogType==='member'&&member?.letters)$('#modal img.av').src=letterImage(member)
+}
+document.addEventListener('input',ev=>{
+ const k=ev.target.dataset.letter;if(!k)return;
+ member.letters={...member.letters,[k]:k==='size'?+ev.target.value:ev.target.value};previewLetters()
+});
+
+function replyControls(d){
+ if(!d.reply)return btn('pickReply','undo','引用訊息','full bare','選擇要回覆的訊息');
+ const m=dialogMessages().find(v=>v.key===d.reply&&v.type!=='date');
+ return '<div class="quoteBar"><button class="quoteLink" data-do="pickReply"><strong class="truncate">'+e(m?author(m):'原訊息無法顯示')+'</strong><span class="truncate">'+e(m?summary(m):'重新選擇')+'</span></button>'+btn('unquote','close','','bare','取消引用')+'</div>'
+}
+function chooseReply(){
+ const list=dialogMessages().filter(m=>m.key!==editing&&m.type!=='date').reverse();
+ show('引用訊息','<input id="replySearch" type="search" placeholder="搜尋暱稱、內容或時間" aria-label="搜尋原訊息"><div id="replyList"></div>','reply');
+ const area=$('#replyList'),search=$('#replySearch');
+ function update(){
+  const q=search.value.toLowerCase().trim();
+  area.innerHTML=list.filter(m=>[author(m),summary(m),m.time].join(' ').toLowerCase().includes(q)).map(m=>
+   `<button class="person" data-do="quote:${m.key}"><img class="av" src="${e(person(m.from).pic)}" alt=""><span class="quoteLine"><strong class="truncate">${e(author(m))}</strong><span class="truncate">${e(summary(m))}</span></span><small>${e(m.time)}</small></button>`).join('')||'<p class="hint">沒有符合的訊息</p>';
+  area.scrollTop=0
+ }
+ search.oninput=update;update()
 }

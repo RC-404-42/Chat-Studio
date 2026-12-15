@@ -117,7 +117,7 @@ function settings(){
  </div>
  ${p.inbox?inboxConfig():`<div class="block">
  <div class="between"><h3 class="line">${group?'發言角色':'角色名單'} <span class="badge">${p.people.length}</span></h3>${btn('peopleManager','rows','全部角色','bare')}</div>
- <div id="list">${p.people.map(a=>`<button class="person" data-do="member:${a.key}"><img class="av" alt="" src="${e(a.pic)}"><div class="info truncate"><div class="line"><span class="truncate">${e(a.name)}</span>${p.me===a.key?'<span class="badge me">我</span>':''}</div><small>@${e(a.id)}</small></div>${ic('pen',16)}</button>`).join('')}</div>
+ <div id="list">${p.people.map(a=>`<button class="person" data-do="member:${a.key}"><img class="av" alt="" src="${e(a.pic)}"><div class="info truncate"><div class="line"><span class="truncate">${e(a.name)}</span>${p.me===a.key?'<span class="badge me">我</span>':''}</div>${a.id?'<small>@'+e(a.id)+'</small>':''}</div>${ic('pen',16)}</button>`).join('')}</div>
  ${btn('member:new','plus','新增角色','add')}
  ${select('我的視角','me',p.me,opts,'p')}
  ${!group?'<p class="hint">私人模式只顯示兩人的發言，切回群組可找回其他人的訊息。</p>':''}
@@ -154,8 +154,10 @@ function composer(){
  $('#compose').classList.toggle('floating',!!editing);
  $('#compose').innerHTML=`<div class="head"><h2>${ic('edit',20)}${(editing?'編輯':'新增')+(p.inbox?'聊天室':'訊息')}</h2>${editing?btn('cancel','close','取消','bare'):btn('manage','rows',p.inbox?'列表管理':'全部訊息','bare')}</div>
  <div class="form">${editing?`<div class="row">${btn('move:up','up','上移','','',idx<=0)+btn('move:down','down','下移','','',idx===messages().length-1)+btn('duplicate','copy','','','複製訊息')+btn('delete','trash','','danger','刪除訊息')}</div>`:''}
- ${p.inbox?roomFields(d):`${d.type==='date'?'':`<div><div class="label">發話角色</div><div class="grid senders">${persons().map(a=>`<button data-do="sender:${a.key}" class="${a.key===d.from?'active':''}" title="${e(a.name)} @${e(a.id)}"><span class="avwrap"><img class="av" src="${e(a.pic)}" alt="">${a.key===d.from?'<b>'+ic('check',12)+'</b>':''}</span><span class="truncate">${e(a.name)}</span></button>`).join('')}</div></div>`}
+ ${!p.inbox&&idx>=0&&all[idx].type!=='date'?btn('replyNow','undo','回覆這則訊息','full'):''}
+ ${p.inbox?roomFields(d):`${d.type==='date'?'':`<div><div class="label">發話角色</div><div class="grid senders">${persons().map(a=>`<button data-do="sender:${a.key}" class="${a.key===d.from?'active':''}" title="${e(a.name+(a.id?' @'+a.id:''))}"><span class="avwrap"><img class="av" src="${e(a.pic)}" alt="">${a.key===d.from?'<b>'+ic('check',12)+'</b>':''}</span><span class="truncate">${e(a.name)}</span></button>`).join('')}</div></div>`}
  <div class="typeGroup"><div class="label">訊息類型</div><div class="grid types">${Object.entries(kinds).map(([k,n])=>btn('type:'+k,k,n,d.type===k?'active':'')).join('')}</div></div>
+ ${d.type==='text'?replyControls(d):''}
  <div class="form" id="fields">${fields()}</div>
  ${d.type==='date'?'':`<div class="row timing">${field('傳送時間','time',d.time,'','d','time')}${p.mode==='group'&&d.read?field('已讀人數','n',Math.min(readLimit(),d.n),'','d','number','min="1" max="'+readLimit()+'"'):''}</div>
  <div class="switchLine">${check('已讀','read',d.read,'d')}${!editing?check('下則 +1 分鐘','auto',auto,'x'):''}</div>`}
@@ -208,10 +210,10 @@ $('#desk').onclick=ev=>{
  const r=rows.find(row=>{
   if(y<row.y||y>row.y+row.h)return false;
   if(p.inbox)return true;
-  let {x:lx,w,h,m,same,mine}=row,rad=p.round;
-  let corners=mine?[rad,same?rad:5,rad,rad]:[same?rad:5,rad,rad,rad];
+  let {x:lx,w,h,m,same,mine}=row;
+  let corners=bubbleCorners(mine,same);
   if(m.type==='date'){font(12,500);w=Math.min(345,ctx.measureText(m.body).width+27);lx=(W-w)/2;corners=13}
-  if(m.type==='photo'||m.type==='sticker')corners=m.type==='photo'?15:0;
+  if(m.type==='sticker')corners=0;
   let path=new Path2D();path.roundRect(lx,row.y,w,h,corners);
   if(!ctx.isPointInPath(path,x*2,y*2))return false;
   if(m.type==='sticker'&&row.img){
@@ -270,7 +272,7 @@ function cropAvatar(image){
  el.onpointermove=ev=>{if(drag?.id!==ev.pointerId)return;let k=size/el.getBoundingClientRect().width;dx+=(ev.clientX-drag.x)*k;dy+=(ev.clientY-drag.y)*k;drag.x=ev.clientX;drag.y=ev.clientY;draw()};
  el.onlostpointercapture=()=>drag=null;
  $('[data-do=centerCrop]').onclick=()=>{dx=dy=0;slider.value=100;slider.oninput()};
- $('[data-do=applyCrop]').onclick=()=>{member.pic=el.toDataURL('image/webp',.96);memberDialog()};
+ $('[data-do=applyCrop]').onclick=()=>{delete member.letters;member.pic=el.toDataURL('image/webp',.96);memberDialog()};
  draw()
 }
 modal.addEventListener('cancel',ev=>{
@@ -283,25 +285,28 @@ function finishMember(){
 }
 function memberDialog(){
  let a=member,add=!person(a.key);
- show(add?'新增角色':'編輯角色',`<div class="line"><img class="av" style="width:64px;height:64px" alt="" src="${e(a.pic)}">${btn('local:pic','upload','本機頭像')+btn('url:pic','link','網址')}</div>
- <div class="grid picker">${avatars.map((v,i)=>`<button data-do="avatar:${i}" class="${a.pic===v?'active':''}" aria-label="頭像 ${i+1}"><img src="${v}" class="av" alt="" style="height:41px"></button>`).join('')}</div>
- ${field('暱稱','name',a.name,'例如：小橘','a','text','maxlength="60"')+field('帳號 ID','id',a.id,'例如：orange','a','text','maxlength="60"')}
+ show(add?'新增角色':'編輯角色',`<div class="line"><img class="av" style="width:64px;height:64px" alt="" src="${e(a.pic)}">${btn('local:pic','upload','本機')+btn('url:pic','link','網址')}</div>
+ ${avatarControls(a)}
+ <div class="grid picker">${avatars.map((v,i)=>`<button data-do="avatar:${i}" class="${!a.letters&&a.pic===v?'active':''}" aria-label="頭像 ${i+1}"><img src="${v}" class="av" alt="" style="height:41px"></button>`).join('')}</div>
+ ${field('暱稱','name',a.name,'例如：小橘','a','text','maxlength="60"')+field('帳號 ID（選填）','id',a.id,'例如：orange','a','text','maxlength="60"')}
  <div class="row">${!add?btn('remove','trash','移除','danger','至少保留兩個角色',p.people.length<=2):''}${btn('saveMember','check',add?'加入角色':'儲存','primary')}</div>`,'member')
+ previewLetters()
 }
 function projectDialog(){
  show('專案管理',`<div class="menu">${btn('new','plus','建立空白聊天室')+btn('clearChat','trash','清空目前對話，保留角色')+btn('sample','chat','重置為預設範例')+btn('saveJSON','save','另存專案（JSON）')+btn('openJSON','folder','開啟專案（JSON）')}</div>
  <p class="hint">自動儲存只保留此瀏覽器最近一份草稿。要切換故事或裝置，請先另存專案。檔案會包含所有角色、訊息和圖片。</p>
- <p class="hint">對話工坊 1.3.0　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
+ <p class="hint">對話工坊 1.4.1　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
  if(location.protocol!=='file:')cachesReady().then(ok=>{if($('#offline'))$('#offline').textContent=ok?'可離線開啟':'尚未完成離線快取'})
 }
 function confirmBox(title,body,act){
  show(title,'<p class="hint">'+body+'</p><div class="row">'+btn('close',null,'取消')+btn(act,'check','確定','primary')+'</div>')
 }
 function saveMember(){
- let a={...member,id:member.id.trim().replace(/^@+/,''),name:member.name.trim()};
- if(!a.id||!a.name||!a.pic)return error('請填寫暱稱和帳號 ID');
- if(p.people.some(o=>o.key!==a.key&&o.id.toLowerCase()===a.id.toLowerCase()))return error('這個帳號 ID 已有人使用');
- record();let old=person(a.key);if(old)Object.assign(old,a);else{p.people.push(a);if(p.groupTotal)p.groupTotal=groupSize();if(p.mode==='private')p.peer=a.key;if(!editing&&!p.groupTotal)draft.n=readLimit()}
+ let a={...member,id:member.id.trim().replace(/^@+/,'').trim(),name:member.name.trim()};
+ if(a.letters)a.pic=letterImage(a);
+ if(!a.name||!a.pic)return error('請填寫暱稱並選擇頭像');
+ if(a.id&&p.people.some(o=>o.key!==a.key&&o.id.toLowerCase()===a.id.toLowerCase()))return error('這個帳號 ID 已有人使用');
+ record();let old=person(a.key);if(old){if(!a.letters)delete old.letters;Object.assign(old,a)}else{p.people.push(a);if(p.groupTotal)p.groupTotal=groupSize();if(p.mode==='private')p.peer=a.key;if(!editing&&!p.groupTotal)draft.n=readLimit()}
  changed();finishMember()
 }
 function deleteMember(){
@@ -365,12 +370,13 @@ function validate(o){
  for(let [k,v] of Object.entries(base)){if(k!=='fontData'&&typeof o[k]!==typeof v)bad();out[k]=o[k]}
  if(!faceScopes.some(([id])=>id===o.fontScope)||!emojiChoices.some(([id])=>id===o.emojiStyle))bad();
  if(typeof o.fontData==='string'&&o.fontData)out.fontData=o.fontData=unpackLegacyFont(o.fontData);
+ out.customColors=o.customColors=extendColors(o.customColors);
  if(!validColors(o.customColors)||(o.solid&&!isColor(o.solid))||!validFontInfo(o))bad();
  if(!(Object.hasOwn(faces,o.face)||o.face==='local'&&o.fontData)||!['group','private'].includes(o.mode)||!validTime(o.now)||!['custom','none','sky','forest'].includes(o.wall))bad();
  for(let [k,min,max] of [['groupTotal',0,99999],['size',12,23],['gap',2,36],['tracking',-1,6],['theme',0,11],['battery',0,100],['opacity',0,100],['round',0,23],['sticker',70,220]])if(!Number.isInteger(o[k])||o[k]<min||o[k]>max)bad();
  const picture=v=>typeof v==='string'&&(!v||avatars.includes(v)||stickers.includes(v)||/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=]+$/i.test(v));
  let keys=new Set(),valid=k=>{if(typeof k!=='string'||!/^[a-z0-9]+$/i.test(k)||keys.has(k))bad();keys.add(k)};
- for(let a of o.people){valid(a.key);if(!picture(a.pic)||!a.pic||typeof a.name!=='string'||typeof a.id!=='string')bad()}
+ for(let a of o.people){valid(a.key);if(a.letters!=null&&!validLetters(a.letters))bad();if(!picture(a.pic)||!a.pic||typeof a.name!=='string'||typeof a.id!=='string')bad()}
  if(!Array.isArray(o.rooms)||![o.signal,o.signal2].every(n=>Number.isInteger(n)&&n>=0&&n<=4)||!['5G','4G','3G','LTE','2G','隱藏'].includes(o.network))bad();
  const members=new Set(keys);
  for(let r of o.rooms){
@@ -378,7 +384,7 @@ function validate(o){
  }
  if(o.me===o.peer||!members.has(o.me)||!members.has(o.peer)||!picture(o.bg))bad();
  for(let m of o.msg){
- valid(m.key);if(!Object.hasOwn(kinds,m.type)||!validTime(m.time)||!members.has(m.from)||!picture(m.media)||typeof m.body!=='string'||m.body.length>8000||!Number.isFinite(m.n))bad();
+ valid(m.key);if(m.reply!=null&&typeof m.reply!=='string')bad();if(!Object.hasOwn(kinds,m.type)||!validTime(m.time)||!members.has(m.from)||!picture(m.media)||typeof m.body!=='string'||m.body.length>8000||!Number.isFinite(m.n))bad();
  for(let k of ['title','detail','currency','amount','status'])if(m[k]!=null&&typeof m[k]!=='string')bad()
  }
  return out
@@ -473,7 +479,7 @@ document.addEventListener('input',ev=>{
  }else if((k=el.dataset.d)){
  draft[k]=val;
  if(k==='read'||k==='status'&&draft.type==='call')composer()
- }else if((k=el.dataset.a))member[k]=val;
+ }else if((k=el.dataset.a)){member[k]=val;if(k==='name')previewLetters()}
  else if(el.dataset.x)auto=val;
  else if(el.dataset.export)dimensions()
 });
@@ -509,15 +515,25 @@ document.addEventListener('click',ev=>{
  case 'importFont':$('#fontFile').click();break;
  case 'removeFont':record();p.fontName=p.fontData='';if(p.face==='local')p.face='default';syncFont();changed();break;
  case 'theme':record();p.theme=+x;changed();break;
+ case 'letters':member.letters=member.letters||letterDefaults();memberDialog();break;
+ case 'letterBg':member.letters={...member.letters,bg:'#'+x};$('#letterBg').value='#'+x;previewLetters();break;
  case 'member':memberReturn=managingPeople();if(memberReturn)manager.scroll=$('#records').scrollTop;member=x==='new'?{name:'',id:'',key:uid(),pic:avatars[p.people.length%avatars.length]}:{...person(x)};memberDialog();break;
  case 'saveMember':saveMember();break;
  case 'remove':confirmBox('移除角色','也會移除「'+e(member.name)+'」的所有發言。','yesRemove');break;
  case 'yesRemove':deleteMember();break;
- case 'avatar':member.pic=avatars[+x];memberDialog();break;
+ case 'avatar':delete member.letters;member.pic=avatars[+x];memberDialog();break;
  case 'local':selected=x;$('#file').click();break;
  case 'url':askURL(x);break;
  case 'fetch':loadURL(x,b);break;
  case 'clear':assignPic(x,'');break;
+ case 'replyNow':{
+ const m=seq[i];if(!m)break;
+ leaveEdit();
+ if(draft.type!=='text')draft=blank('text',p.me,auto?nextTime(seq.at(-1).time):seq.at(-1).time);
+ draft.reply=m.key;composer();device('compose');$('[data-d=body]').focus();break}
+ case 'pickReply':chooseReply();break;
+ case 'quote':modal.close();draft.reply=x;composer();$('[data-d=body]').focus();break;
+ case 'unquote':delete draft.reply;composer();break;
  case 'sender':draft.from=x;composer();break;
  case 'type':if(x!==draft.type){let old=draft;draft={...blank(x,old.from,old.time),read:old.read,n:old.n};
  if(['photo','sticker'].includes(x)&&['photo','sticker'].includes(old.type))draft.media=old.media;
