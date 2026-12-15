@@ -42,10 +42,10 @@ function record(k=''){
  if(!k||k!==lastField||Date.now()-lastEditTime>900){back.push(snapshot());if(back.length>40)back.shift()}
  ahead=[];lastField=k;lastEditTime=Date.now()
 }
-function resetUI(){pendingDraft=null;editing='';draft=blank();$('#scroll').scrollTop=0;refresh()}
+function resetUI(){syncFont();pendingDraft=null;editing='';draft=blank();$('#scroll').scrollTop=0;refresh()}
 function historyStep(forward){
  const source=forward?ahead:back;if(!source.length)return;
- (forward?back:ahead).push(snapshot());p=source.pop();lastField='';save();resetUI()
+ (forward?back:ahead).push(snapshot());p=source.pop();rememberColors();lastField='';save();resetUI()
 }
 function refresh(){if(!p.inbox&&!persons().some(a=>a.key===draft.from))draft.from=p.me;if(editing&&!messages().some(m=>m.key===editing)){editing='';draft=blank()}settings();composer();paint()}
 function changed(){save();refresh()}
@@ -82,11 +82,10 @@ function settings(){
  ${group?check('顯示群組人數','count')+check('顯示發話暱稱','names')+check('暱稱旁顯示 ID','ids'):''}
  ${check('顯示對方頭像','avatars')+check('顯示訊息時間','times')+check('顯示已讀','reads')+check('合併同分鐘的連續發言','merge')}
  </div>`}`;
- else $('#settings').innerHTML=`<div class="block"><div class="between"><h3>聊天室配色</h3><small>${palettes[p.theme][0]}</small></div>
- ${[0,5].map(i=>`<div><div class="label">${i?'淺色':'深色'}</div><div class="grid swatches">${palettes.slice(i,i+5).map(([name,bg,bar,a,b],j)=>`<button data-do="theme:${i+j}" title="${name}" aria-label="${name}" style="background:${bg}" class="${p.theme===i+j?'active':''}"><i style="background:${a}"></i><i style="background:${b}"></i></button>`).join('')}</div></div>`).join('')}</div>
+ else $('#settings').innerHTML=`${colorControls()}
  <div class="block">${select('聊天背景','wall',p.wall,[['forest','星夜山林'],['sky','塗鴉圖案'],['none','純色'],['custom','自訂圖片']],'p')}
- ${p.wall==='custom'?mediaPanel('bg',p.bg,'選一張聊天背景'):''}${p.wall!=='none'?range('背景圖不透明度','opacity',0,100,'%'):''}</div>
- <div class="block"><h3>訊息樣式</h3>${range('文字大小','size',12,23,' px')+range('訊息間距','gap',2,36,' px')+range('氣泡圓角','round',0,23,' px')+range('貼圖尺寸','sticker',70,220,' px')}</div>
+ ${p.wall==='none'?solidControls():''}${p.wall==='custom'?mediaPanel('bg',p.bg,'選一張聊天背景'):''}${p.wall!=='none'?range('背景圖不透明度','opacity',0,100,'%'):''}</div>
+ <div class="block"><h3>訊息樣式</h3>${fontControls()}${range('文字大小','size',12,23,' px')+range('字距','tracking',-1,6,' px')+range('訊息間距','gap',2,36,' px')+range('氣泡圓角','round',0,23,' px')+range('貼圖尺寸','sticker',70,220,' px')}</div>
  <div class="block">${btn('tab:status','phone','編輯手機狀態列','full')}</div>`
 }
 function fields(){
@@ -247,7 +246,7 @@ function memberDialog(){
 function projectDialog(){
  show('專案管理',`<div class="menu">${btn('new','plus','建立空白聊天室')+btn('clearChat','trash','清空目前對話，保留角色')+btn('sample','chat','重置為預設範例')+btn('saveJSON','save','另存專案（JSON）')+btn('openJSON','folder','開啟專案（JSON）')}</div>
  <p class="hint">自動儲存只保留此瀏覽器最近一份草稿。要切換故事或裝置，請先另存專案。檔案會包含所有角色、訊息和圖片。</p>
- <p class="hint">對話工坊 1.1.3　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
+ <p class="hint">對話工坊 1.2.0　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
  if(location.protocol!=='file:')cachesReady().then(ok=>{if($('#offline'))$('#offline').textContent=ok?'可離線開啟':'尚未完成離線快取'})
 }
 function confirmBox(title,body,act){
@@ -316,10 +315,12 @@ const validTime=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 function validate(o){
  const bad=()=>{throw Error('專案內容或格式不符，請選擇對話工坊匯出的 JSON。')};
  if(o?.version!==1||!Array.isArray(o.people)||o.people.length<2||!Array.isArray(o.msg))bad();
+ if(o.theme===6&&!Object.hasOwn(o,'customColors'))o={...o,theme:10};
  let base=sample(true),out={};o={...extraDefaults(o.people,true),...o};
  for(let [k,v] of Object.entries(base)){if(typeof o[k]!==typeof v)bad();out[k]=o[k]}
- if(!['group','private'].includes(o.mode)||!validTime(o.now)||!['custom','none','sky','forest'].includes(o.wall))bad();
- for(let [k,min,max] of [['groupTotal',0,99999],['size',12,23],['gap',2,36],['theme',0,9],['battery',0,100],['opacity',0,100],['round',0,23],['sticker',70,220]])if(!Number.isInteger(o[k])||o[k]<min||o[k]>max)bad();
+ if(!validColors(o.customColors)||(o.solid&&!isColor(o.solid))||!validFontInfo(o))bad();
+ if(!(Object.hasOwn(faces,o.face)||o.face==='local'&&o.fontData)||!['group','private'].includes(o.mode)||!validTime(o.now)||!['custom','none','sky','forest'].includes(o.wall))bad();
+ for(let [k,min,max] of [['groupTotal',0,99999],['size',12,23],['gap',2,36],['tracking',-1,6],['theme',0,11],['battery',0,100],['opacity',0,100],['round',0,23],['sticker',70,220]])if(!Number.isInteger(o[k])||o[k]<min||o[k]>max)bad();
  const picture=v=>typeof v==='string'&&(!v||avatars.includes(v)||stickers.includes(v)||/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=]+$/i.test(v));
  let keys=new Set(),valid=k=>{if(typeof k!=='string'||!/^[a-z0-9]+$/i.test(k)||keys.has(k))bad();keys.add(k)};
  for(let a of o.people){valid(a.key);if(!picture(a.pic)||!a.pic||typeof a.name!=='string'||typeof a.id!=='string')bad()}
@@ -349,20 +350,21 @@ function exportDialog(){
  const n=messages().length;
  show('匯出對話圖片',select('PNG 畫質','scale',2,[[1,'原尺寸・390 px'],[2,'高畫質・780 px'],[3,'超高畫質・1170 px']],'export')+
  (n>1?'<div class="row">'+field('從第幾則','start',1,'','export','number','min="1" max="'+n+'"')+field('到第幾則','end',n,'','export','number','min="1" max="'+n+'"')+'</div>':'')+
- '<div id="output"><img alt="PNG 長圖預覽，可捲動查看"></div><p id="dimensions" class="hint"></p>'+btn('png','download','下載 PNG','primary full')+
- '<p class="hint">預設匯出完整對話。可調整起訖，或在「狀態列」隱藏手機上下列。手機也能長按預覽圖儲存。</p>','export');
+ '<div id="output"><img alt="PNG 長圖預覽，可捲動查看"></div><p id="dimensions" class="hint"></p><div class="row exportActions">'+btn('png','download','下載 PNG')+btn('sharePNG','upload','分享','primary')+'</div>'+
+ '<p class="hint">iPhone 可按「分享」→「儲存影像」存入照片。也可長按上方圖片儲存。</p>','export');
  dimensions()
 }
 async function dimensions(){
  releasePreview();let job=exportJob;
- const b=$('[data-do=png]'),status=$('#dimensions'),img=$('#output img');
- b.disabled=true;status.textContent='正在繪製…';img.hidden=true;$('#error').textContent='';
+ const b=$('[data-do=png]'),share=$('[data-do=sharePNG]'),status=$('#dimensions'),img=$('#output img');
+ share.disabled=b.disabled=true;status.textContent='正在繪製…';img.hidden=true;$('#error').textContent='';
  try{
  const all=messages(),a=+($('[data-export=start]')?.value??1),z=+($('[data-export=end]')?.value??all.length);
  if(all.length&&(!Number.isInteger(a)||!Number.isInteger(z)||a<1||a>z||z>all.length))throw Error('請輸入有效範圍（1～'+all.length+'）。');
  const part=all.slice(a-1,z);
  const srcs=[...new Set([...persons().map(a=>a.pic),...part.map(m=>m.media),p.wall==='custom'?p.bg:''].filter(Boolean))];
  await Promise.all(srcs.map(async src=>{if(!getImage(src))await cache.get(src).decode()}));
+ if(p.face==='local'&&!await syncFont())throw Error('本機字體載入失敗，請重新匯入或選擇其他字體。');
  await document.fonts.ready;
  if(job!==exportJob||!modal.open)return;
  const c=document.createElement('canvas');ctx=c.getContext('2d');layout(part);
@@ -376,8 +378,24 @@ async function dimensions(){
  if(!png)throw Error('無法產生圖片，請改用較低畫質或分段匯出。');
  outputBlob=png;outputURL=URL.createObjectURL(png);img.src=outputURL;img.hidden=false;$('#output').scrollTop=0;
  status.textContent='共 '+part.length+' 則　'+c.width+' × '+c.height+' px'+(c.width<W*want?'（長圖已自動縮小）':'');
- b.disabled=false
+ share.disabled=b.disabled=false
  }catch(err){if(job===exportJob){status.textContent='';error(err.message)}}
+}
+async function sharePNG(button){
+ const png=outputBlob,job=exportJob;
+ if(!png||button.disabled)return;
+ $('#error').textContent='';
+ const fallback='目前無法分享圖片。請長按預覽圖儲存，或使用「下載 PNG」。';
+ if(!navigator.share||typeof File==='undefined')return error(fallback);
+ button.disabled=true;
+ try{
+  // Invoke the share sheet in the tap event, using the already rendered PNG.
+  const data={files:[new File([png],filename()+'.png',{type:'image/png'})]};
+  if(navigator.canShare&&!navigator.canShare(data))return error(fallback);
+  await navigator.share(data)
+ }catch(err){
+  if(err.name!=='AbortError'&&job===exportJob&&modal.open)error(fallback)
+ }finally{if(job===exportJob)button.disabled=false}
 }
 function exportPNG(){
  if(!outputBlob)return;
@@ -403,6 +421,7 @@ document.addEventListener('input',ev=>{
  if(k==='battery')val=Math.min(100,Math.max(0,Math.round(val)));
  record(k);if(k==='me'&&val===p.peer)p.peer=p.me;p[k]=val;
  if(el.type==='range')$('#v'+k).textContent=val+el.dataset.unit;
+ if(k==='face'&&val==='local')syncFont();
  if(['me','peer','wall','dual'].includes(k))refresh();else schedulePaint();save()
  }else if((k=el.dataset.d)){
  draft[k]=val;
@@ -438,6 +457,10 @@ document.addEventListener('click',ev=>{
  if(managingPeople()){bulkRemove(keys);break}
  if(keys.size&&confirm('確定刪除 '+keys.size+' 個項目？可用復原找回。'))bulkRemove(keys);break}
 
+ case 'fixInk':fixInk();break;
+ case 'solid':record();p.solid=x==='default'?'':solids[+x];changed();break;
+ case 'importFont':$('#fontFile').click();break;
+ case 'removeFont':record();p.fontName=p.fontData='';if(p.face==='local')p.face='default';syncFont();changed();break;
  case 'theme':record();p.theme=+x;changed();break;
  case 'member':memberReturn=managingPeople();if(memberReturn)manager.scroll=$('#records').scrollTop;member=x==='new'?{name:'',id:'',key:uid(),pic:avatars[p.people.length%avatars.length]}:{...person(x)};memberDialog();break;
  case 'saveMember':saveMember();break;
@@ -471,6 +494,7 @@ document.addEventListener('click',ev=>{
  case 'openJSON':modal.close();$('#json').click();break;
  case 'export':exportDialog();break;
  case 'png':exportPNG();break;
+ case 'sharePNG':sharePNG(b);break;
  }
 });
 document.addEventListener('keydown',ev=>{

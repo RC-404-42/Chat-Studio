@@ -1,5 +1,5 @@
-const prefix='chatstudio-'+self.registration.scope+'-',key=prefix+'1.1.3';
-const assets=['./','index.html','app.js','features.js','art.js','render.js','style.css','manifest.webmanifest','icons/logo.svg','icons/icon192.png','icons/icon512.png','icons/maskable.png','icons/apple.png'];
+const prefix='chatstudio-'+self.registration.scope+'-',key=prefix+'1.2.0';
+const assets=['./','index.html','app.js','features.js','appearance.js','art.js','render.js','style.css','manifest.webmanifest','icons/logo.svg','icons/icon192.png','icons/icon512.png','icons/maskable.png','icons/apple.png'];
 const targets=assets.map(name=>new URL(name,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const store=await caches.open(key);

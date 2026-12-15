@@ -16,7 +16,7 @@ function readLimit(){return groupSize()-1}
 const statusDefaults={groupTotal:0,signal:4,network:'5G',wifi:false,bluetooth:false,charging:false,percent:true,location:false,silent:false,dual:false,signal2:3,status12:false};
 function extraDefaults(people,empty=false){
  const rooms=empty?[]:people.map((a,i)=>({key:uid(),title:a.name,body:['我今天喝無糖的啊 😌','[錄音] 00:12','晚餐想吃什麼？','[照片]'][i],media:a.pic,n:[3,0,8,1][i],pin:i===0,muted:i===1,time:['20:17','20:14','19:55','18:03'][i]}));
- return {...statusDefaults,gap:13,inbox:false,listTitle:'聊天',rooms}
+ return {...statusDefaults,customColors:storedColors(),solid:'',fontData:'',fontName:'',face:"default",tracking:0,gap:13,inbox:false,listTitle:'聊天',rooms}
 }
 function statusControls(){
  const sig=[0,1,2,3,4].map(x=>[x,x+' 格']);
@@ -42,16 +42,46 @@ function drawStatus(fg,bar){
  }
 }
 // Cache measured runs, including the token's style across soft line wraps.
+// Keep the simulated phone UI independent of the author's text settings.
+const faces={
+ default:['預設・聊天黑體',fontStack],
+ system:['系統字體','system-ui, sans-serif'],
+ serif:['明體・宋體','"Times New Roman","Songti TC","PMingLiU","Noto Serif CJK TC",serif'],
+ kai:['楷體','"Kaiti TC","BiauKai","DFKai-SB","KaiTi",serif'],
+ round:['圓體','ui-rounded,"Arial Rounded MT Bold","Yuanti TC","Hiragino Maru Gothic ProN",sans-serif'],
+ mono:['等寬字體','"SFMono-Regular",Menlo,Consolas,"MingLiU",monospace']
+};
+function messageFont(size,weight){
+ const emoji=', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
+ ctx.font=weight+' '+size+'px '+messageFamily()+(p.face==='default'?'':emoji);
+ if('letterSpacing' in ctx)ctx.letterSpacing=p.tracking+'px'
+}
+function manualSpacing(){return p.tracking!==0&&!('letterSpacing' in ctx)}
+function textWidth(str){
+ if(!manualSpacing())return ctx.measureText(str).width;
+ return split(str).reduce((w,u)=>w+ctx.measureText(u).width+p.tracking,0)
+}
+function messageText(str,x,y,size,color,weight,max){
+ ctx.save();messageFont(size,weight);ctx.fillStyle=color;ctx.textBaseline='middle';ctx.textAlign='left';
+ if(max&&textWidth(str)>max){
+  let units=split(str.slice(0,256)),lo=0,hi=units.length;
+  while(lo<hi){let mid=Math.ceil((lo+hi)/2);if(textWidth(units.slice(0,mid).join('')+'…')<=max)lo=mid;else hi=mid-1}
+  str=units.slice(0,lo).join('')+'…'
+ }
+ if(manualSpacing())for(const u of split(str)){ctx.fillText(u,x,y);x+=ctx.measureText(u).width+p.tracking}
+ else ctx.fillText(str,x,y);
+ ctx.restore()
+}
 const measured=new Map();
 function richLines(body,s){
- let id=s+'|'+body;if(measured.has(id))return measured.get(id);
- const lines=[];let line;
+ let id=[p.face,p.tracking,s,body].join('|');if(measured.has(id))return measured.get(id);
+ ctx.save();const lines=[];let line;
  const newline=()=>{line={width:0,runs:[]};lines.push(line)};newline();
  function run(value,type){
   const bold=type===1?700:400;
-  font(s,bold);
+  messageFont(s,bold);
   let add=str=>{
-   let w=ctx.measureText(str).width;
+   let w=textWidth(str);
    if(line.width+w>213&&line.width)newline();
    let prev=line.runs.at(-1);
    if(prev&&prev.type===type){prev.text+=str;prev.width+=w}
@@ -60,7 +90,7 @@ function richLines(body,s){
   };
   for(const part of value.match(/\n|[A-Za-z0-9_’'\-]+|[^A-Za-z0-9_’'\-\n]+/gu)||[]){
    if(part==='\n')newline();
-   else if(/^[A-Za-z0-9_’'\-]/.test(part)&&ctx.measureText(part).width<=213)add(part);
+   else if(/^[A-Za-z0-9_’'\-]/.test(part)&&textWidth(part)<=213)add(part);
    else split(part).forEach(add)
   }
  }
@@ -71,13 +101,13 @@ function richLines(body,s){
  }
  run(body.slice(pos),0);
  if(measured.size>=600)measured.delete(measured.keys().next().value);
- measured.set(id,lines);return lines
+ ctx.restore();measured.set(id,lines);return lines
 }
 function drawRich(lines,x,y,lh,color,mine){
- const ink=mine||p.theme>=5?'#034fa3':'#88d5ff';
+ const ink=lightColor(palette()[mine?4:3])?'#034fa3':'#88d5ff';
  lines.forEach((l,i)=>{const cy=y+9+lh*(.5+i);
  for(let a of l.runs){
-  label(a.text,x+12+a.x,cy,p.size,a.type?ink:color,a.type===1?700:400);
+  messageText(a.text,x+12+a.x,cy,p.size,a.type?ink:color,a.type===1?700:400);
   if(a.type===2)box(x+12+a.x,cy+p.size*.55,a.width,1,0,ink)
  }})
 }
@@ -102,13 +132,18 @@ function inboxLayout(list){
  bodyH=Math.max(604,rows.length*79+5);H=barH+bodyH+footH
 }
 function inboxBody(start,end){
- const [,base,bar,inc,out,fg,ofg,sub,accent]=palettes[p.theme];
- const paper=p.theme<5?base:inc;box(0,0,W,bodyH,0,paper);
+ let [,base,bar,inc,out,fg,ofg,sub,accent]=palette();
+ const paper=p.wall==='none'&&p.solid?p.solid:palette()[10]||(p.theme<5?base:inc);box(0,0,W,bodyH,0,paper);
+ if(p.theme===11){fg=palette()[13];sub=palette()[14]}
+ if(p.theme!==11&&lightColor(paper)!==lightColor(base)){
+  const light=lightColor(paper);
+  fg=light?'#172c46':'#f2f6ff';sub=light?'#45556a':'#cbd9ec';accent=light?'#225b9c':'#9dceff';bar=light?'#ffffff':'#11192d';inc=light?'#e4eaf3':'#283959'
+ }
  for(let r of rows){
   let {m,y,img}=r;if(y+79<start||y>end)continue;
 
   if(img)drawImg(img,14,y+13,53,53,27);
-  else{circle(40,y+39,26,inc);label(split(m.title)[0]||'?',40,y+40,21,fg,600,'center')}
+  else{circle(40,y+39,26,inc);label(split(m.title)[0]||'?',40,y+40,21,palette()[9]||fg,600,'center')}
   if(m.pin){
    circle(60,y+58,10.5,paper);circle(60,y+58,8.8,'#4b79ef');
    ctx.save();ctx.translate(60,y+58);ctx.rotate(Math.PI/4);ctx.fillStyle='#fff';
@@ -120,9 +155,9 @@ function inboxBody(start,end){
    ctx.fill(new Path2D('M1 5H4L9 1V15L4 11H1Z'));ctx.stroke(new Path2D('M1 1L15 15'));ctx.restore()
   }
   label(clock(m.time),373,y+25,12,sub,400,'right');
-  label(m.body,80,y+53,14,sub,400,'left',243);
+  messageText(m.body,80,y+53,14,sub,400,243);
   if(m.n>0){let count=m.n>999?'999+':String(m.n),width=Math.max(22,12+count.length*7);
-  box(374-width,y+42,width,22,11,m.muted?sub:accent);label(count,374-width/2,y+54,12,bar,700,'center')}
+  box(374-width,y+42,width,22,11,m.muted?sub:accent);label(count,374-width/2,y+54,12,p.theme===11?contrastInk(m.muted?sub:accent,bar):bar,700,'center')}
   box(80,y+78,W-80,1,0,fg+'16')
  }
 }
@@ -144,7 +179,7 @@ function inboxFoot(fg,mut,accent){
   label(['好友','聊天','通話','設定'][i],x,41,11,c,on?700:500,'center');
   if(on&&unread){
    const t=unread>99?'99+':String(unread),w=Math.max(16,8+t.length*6);
-   box(x+7,4,w,16,8,accent);label(t,x+7+w/2,12.5,10,palettes[p.theme][2],700,'center')
+   box(x+7,4,w,16,8,accent);label(t,x+7+w/2,12.5,10,palette()[2],700,'center')
   }
  })
 }
