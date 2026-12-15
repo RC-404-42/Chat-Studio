@@ -18,13 +18,14 @@ function blank(type='text',from=p.me,time=messages().at(-1)?.time||p.now){
  return {type,from,time,read:true,n:readLimit(),body:({voice:'00:12',date:'今天',call:'03:24',file:'150.52 KB'})[type]||'',media:'',title:'',detail:'',status:type==='call'?'已接聽':'已轉帳',video:false,currency:'NT$',amount:''}
 }
 function startDB(){
- try{let q=indexedDB.open('chatStudioLocal:'+new URL('.',location.href).pathname,1);
+ try{let q=indexedDB.open(draftName,1);
  q.onupgradeneeded=()=>q.result.createObjectStore('project');
  q.onerror=noSave;q.onsuccess=()=>{
   db=q.result;
+  db.onversionchange=()=>{clearTimeout(saveTimer);db.close();db=null;latestSave=0;noSave()};
   if(latestSave){save();return}
   loadDraft().then(saved=>{
-   if(latestSave)return;
+   if(latestSave||cleanupBusy)return;
    if(saved){p=saved;resetUI()}
    $('#saved').innerHTML=ic('check',15)+(saved?'已載入草稿':'本機自動儲存')
   }).catch(noSave)
@@ -80,7 +81,7 @@ async function persist(seq){
   if(seq===latestSave)$('#saved').innerHTML=ic('check',15)+'已自動儲存'
  }catch{if(seq===latestSave)noSave()}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&db&&latestSave){clearTimeout(saveTimer);persist(latestSave)}});
+document.addEventListener('visibilitychange',()=>{if(!cleanupBusy&&document.hidden&&db&&latestSave){clearTimeout(saveTimer);persist(latestSave)}});
 let lastField='',lastEditTime=0;
 function record(k=''){
  if(!k||k!==lastField||Date.now()-lastEditTime>900){back.push(snapshot());if(back.length>40)back.shift()}
@@ -276,6 +277,7 @@ function cropAvatar(image){
  draw()
 }
 modal.addEventListener('cancel',ev=>{
+ if(cleanupBusy){ev.preventDefault();return}
  if(dialogType==='crop'||dialogType==='url:pic'){ev.preventDefault();memberDialog()}
 });
 
@@ -293,9 +295,9 @@ function memberDialog(){
  previewLetters()
 }
 function projectDialog(){
- show('專案管理',`<div class="menu">${btn('new','plus','建立空白聊天室')+btn('clearChat','trash','清空目前對話，保留角色')+btn('sample','chat','重置為預設範例')+btn('saveJSON','save','另存專案（JSON）')+btn('openJSON','folder','開啟專案（JSON）')}</div>
+ show('專案管理',`<div class="menu">${btn('new','plus','建立空白聊天室')+btn('clearChat','trash','清空目前對話，保留角色')+btn('sample','chat','重置為預設範例')+btn('saveJSON','save','另存專案（JSON）')+btn('openJSON','folder','開啟專案（JSON）')+btn('storage','trash','清除快取與內容','danger')}</div>
  <p class="hint">自動儲存只保留此瀏覽器最近一份草稿。要切換故事或裝置，請先另存專案。檔案會包含所有角色、訊息和圖片。</p>
- <p class="hint">對話工坊 1.4.1　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
+ <p class="hint">對話工坊 1.4.2　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
  if(location.protocol!=='file:')cachesReady().then(ok=>{if($('#offline'))$('#offline').textContent=ok?'可離線開啟':'尚未完成離線快取'})
 }
 function confirmBox(title,body,act){
@@ -547,6 +549,7 @@ document.addEventListener('click',ev=>{
  case 'duplicate':if(i>=0){record();editing=uid();seq.splice(i+1,0,{...seq[i],key:editing});draft={...blank(),...seq[i+1]};changed();reveal(editing)}break;
  case 'delete':if(i>=0){record();seq.splice(i,1);editing='';draft=blank();changed();device('studio');toast('已刪除項目，可按復原')}break;
  case 'zoom':zoom=x==='fit'?0:Math.max(.45,Math.min(1.8,Math.round((currentZoom+(x==='in'?.1:-.1))*100)/100));paint();break;
+ case 'storage':cleanupPanel();break;
  case 'project':projectDialog();break;
  case 'sample':confirmBox('重置為預設範例','目前的角色、對話和外觀會換回預設值。確認後仍可按復原找回原專案。','replace:sample');break;
  case 'new':case 'clearChat':confirmBox(b.textContent,x||'會變更目前的草稿，重要內容請先另存 JSON。','replace:'+act);break;
