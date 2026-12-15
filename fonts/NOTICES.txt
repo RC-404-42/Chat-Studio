@@ -1,0 +1,31 @@
+Chat Studio | Bundled fonts
+
+Huninn-Regular.ttf
+Copyright 2025 The Huninn Project Authors (https://github.com/justfont/Huninn)
+SIL Open Font License 1.1, see Huninn-OFL.txt.
+
+fluent3d.woff2 and noto.woff2
+Static font files from Emoji Harbor v1.3.9. The following excerpts are
+from its THIRD-PARTY-NOTICES.txt. Only the 3D Fluent variant and Noto
+are bundled here. Build metadata refers to the original extension.
+
+Noto Color Emoji 2.057
+Copyright 2021 Google Inc. All Rights Reserved.
+Source package: @fontsource/noto-color-emoji 5.3.2, Google Fonts v47.
+Source package last modified: 2026-09-16.
+License: SIL Open Font License 1.1; full text in Noto-OFL.txt.
+Original font: https://fonts.google.com/noto/specimen/Noto+Color+Emoji
+The original Noto font was rasterized to 64px, palette quantized, and assembled
+into newly named Harbor bitmap fonts. It supplies missing artwork in other sets.
+No unmodified upstream font is claimed as an original Emoji Harbor creation.
+
+Microsoft Fluent Emoji (3D and flat)
+Original artwork: Microsoft Corporation, MIT license.
+Offline source packages: @lobehub/fluent-emoji-3d 1.1.0 and @lobehub/fluent-emoji-flat 1.1.0, obtained from the npm registry.
+Package wrapper copyright © 2023 LobeHub, MIT. No package JavaScript or external CDN code is included in the extension.
+Additional artwork came from Microsoft fluentui-emoji commit
+1ffb34c752ecf5d402f04cfb4b392c77f57c54bc. PNG/SVG images were converted
+to palette-quantized 64px PNG and added to the Harbor fonts.
+See build-info.json for current coverage. Missing entries use Noto artwork.
+License text: Microsoft-Fluent-MIT.txt.
+

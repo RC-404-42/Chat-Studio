@@ -112,21 +112,22 @@ document.addEventListener('change',ev=>{
 });
 
 // One embedded font per project. Only binary sources reach FontFace.
-const maxFontBytes=32*1024*1024;
+
 let installedFont=null,fontTask=null,fontTicket=0;
 function validFontInfo(o){
- return o.fontName.length<=180&&(!o.fontData||(
-  o.fontData.length<=4*Math.ceil(maxFontBytes/3)&&o.fontData.length%4===0&&
-  /^(AAEA|T1RU|d09G|d09S|dHJ1)/.test(o.fontData)&&!(/[^a-z0-9+/=]/i.test(o.fontData))))
+ return o.fontName.length<=180&&(o.fontData===''||o.fontData instanceof Blob&&o.fontData.size>0);
 }
 function fontControls(){
  const list=Object.entries(faces).map(([id,v])=>[id,v[0]]);
  if(p.fontData)list.push(['local','本機・'+p.fontName]);
- return select('訊息字體','face',p.face,list,'p')+
+ return select('聊天字體','face',p.face,list,'p')+
  '<div class="fontTools">'+btn('importFont','upload',p.fontData?'更換本機字體':'匯入本機字體','full')+
  (p.fontData?btn('removeFont','trash','','danger','移除本機字體'):'')+'</div>'+
- '<p class="hint fontNote">'+(p.fontData?'已匯入 '+e(p.fontName)+'。':'支援 TTF、OTF、WOFF、WOFF2，限 32 MB。')+
- '每份專案可嵌入一個字體，另存 JSON 會包含字體檔。適用於文字氣泡和列表摘要。</p>'
+ '<p class="hint fontNote">'+(p.fontData?'已匯入 '+e(p.fontName)+'。':'支援 TTF、OTF、WOFF、WOFF2。')+
+ '每份專案可嵌入一個字體，另存 JSON 會包含字體檔。</p>'+
+ select('字體套用範圍','fontScope',p.fontScope,faceScopes,'p')+
+ select('Emoji 樣式','emojiStyle',p.emojiStyle,emojiChoices,'p')+
+ '<p class="hint fontNote" id="emojiNote"></p>'
 }
 function messageFamily(){
  if(p.face!=='local')return faces[p.face][1];
@@ -151,9 +152,7 @@ async function syncFont(){
  const task={data};fontTask=task;
  task.promise=(async()=>{
   try{
-   const raw=atob(data),bytes=new Uint8Array(raw.length);
-   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-   const face=await decodeFont(bytes.buffer);
+   const face=await decodeFont(await data.arrayBuffer());
    if(data!==p.fontData)return false;
    mountFont(data,face);schedulePaint();return true
   }catch{
@@ -169,16 +168,13 @@ document.getElementById('fontFile').addEventListener('change',async ev=>{
  const file=ev.target.files[0];ev.target.value='';
  if(!file)return;
  if(!/\.(ttf|otf|woff2?)$/i.test(file.name))return toast('請選擇 TTF、OTF、WOFF 或 WOFF2 字體。');
- if(!file.size||file.size>maxFontBytes)return toast('請選擇非空白且不超過 32 MB 的字體。');
+ if(!file.size)return toast('字體檔是空的。');
  const owner=p,ticket=++fontTicket;
  toast('正在載入字體…');
  try{
-  const buffer=await file.arrayBuffer(),bytes=new Uint8Array(buffer);
-  let raw='';
-  for(let i=0;i<bytes.length;i+=32768)raw+=String.fromCharCode(...bytes.subarray(i,i+32768));
-  const data=btoa(raw),name=file.name.slice(0,180);
-  if(!validFontInfo({fontName:name,fontData:data}))throw Error();
+  const buffer=await file.arrayBuffer(),name=file.name.slice(0,180);
   const face=await decodeFont(buffer);
+  const data=new Blob([buffer]);await assignFontKey(data);
   if(owner!==p||ticket!==fontTicket)return;
   record();mountFont(data,face);p.fontData=data;p.fontName=name;p.face='local';changed();
   toast('已套用本機字體')

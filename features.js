@@ -16,7 +16,7 @@ function readLimit(){return groupSize()-1}
 const statusDefaults={groupTotal:0,signal:4,network:'5G',wifi:false,bluetooth:false,charging:false,percent:true,location:false,silent:false,dual:false,signal2:3,status12:false};
 function extraDefaults(people,empty=false){
  const rooms=empty?[]:people.map((a,i)=>({key:uid(),title:a.name,body:['我今天喝無糖的啊 😌','[錄音] 00:12','晚餐想吃什麼？','[照片]'][i],media:a.pic,n:[3,0,8,1][i],pin:i===0,muted:i===1,time:['20:17','20:14','19:55','18:03'][i]}));
- return {...statusDefaults,customColors:storedColors(),solid:'',fontData:'',fontName:'',face:"default",tracking:0,gap:13,inbox:false,listTitle:'聊天',rooms}
+ return {...statusDefaults,fontScope:'all',emojiStyle:'auto',customColors:storedColors(),solid:'',fontData:'',fontName:'',face:"default",tracking:0,gap:13,inbox:false,listTitle:'聊天',rooms}
 }
 function statusControls(){
  const sig=[0,1,2,3,4].map(x=>[x,x+' 格']);
@@ -28,7 +28,7 @@ function statusControls(){
 }
 function drawStatus(fg,bar){
  const hour=+p.now.slice(0,2);
- label(p.status12?(hour%12||12)+p.now.slice(2)+(hour<12?' AM':' PM'):p.now,22,17,14,fg,700);
+ label(p.status12?(hour%12||12)+p.now.slice(2)+(hour<12?' AM':' PM'):p.now,22,17,14,fg,700,'left',104,'time');
  let x=339;
  box(x,10,29,14,4,fg+'62');box(x+30,14,2,6,1,fg+'b8');
  const fill=p.charging?'#64cf8b':p.battery<20?'#ff6868':fg;
@@ -48,12 +48,12 @@ const faces={
  system:['系統字體','system-ui, sans-serif'],
  serif:['明體・宋體','"Times New Roman","Songti TC","PMingLiU","Noto Serif CJK TC",serif'],
  kai:['楷體','"Kaiti TC","BiauKai","DFKai-SB","KaiTi",serif'],
- round:['圓體','ui-rounded,"Arial Rounded MT Bold","Yuanti TC","Hiragino Maru Gothic ProN",sans-serif'],
+ round:['粉圓體・Huninn','"ChatHuninn",ui-rounded,"Arial Rounded MT Bold","Yuanti TC","Hiragino Maru Gothic ProN",sans-serif'],
  mono:['等寬字體','"SFMono-Regular",Menlo,Consolas,"MingLiU",monospace']
 };
 function messageFont(size,weight){
  const emoji=', "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
- ctx.font=weight+' '+size+'px '+messageFamily()+(p.face==='default'?'':emoji);
+ ctx.font=weight+' '+size+'px '+emojiStack()+messageFamily()+(p.face==='default'?'':emoji);
  if('letterSpacing' in ctx)ctx.letterSpacing=p.tracking+'px'
 }
 function manualSpacing(){return p.tracking!==0&&!('letterSpacing' in ctx)}
@@ -74,7 +74,7 @@ function messageText(str,x,y,size,color,weight,max){
 }
 const measured=new Map();
 function richLines(body,s){
- let id=[p.face,p.tracking,s,body].join('|');if(measured.has(id))return measured.get(id);
+ let id=[p.face,p.emojiStyle,p.tracking,s,body].join('|');if(measured.has(id))return measured.get(id);
  ctx.save();const lines=[];let line;
  const newline=()=>{line={width:0,runs:[]};lines.push(line)};newline();
  function run(value,type){
@@ -149,12 +149,12 @@ function inboxBody(start,end){
    ctx.save();ctx.translate(60,y+58);ctx.rotate(Math.PI/4);ctx.fillStyle='#fff';
    ctx.fill(new Path2D('M-4 -5H4V-3H3V0L5 2H.9L.4 6H-.4L-.9 2H-5L-3 0V-3H-4Z'));ctx.restore()
   }
-  const titleWidth=label(m.title,80,y+26,16,fg,700,'left',m.muted?201:222);
+  const titleWidth=label(m.title,80,y+26,16,fg,700,'left',m.muted?201:222,'title');
   if(m.muted){
    ctx.save();ctx.translate(87+titleWidth,y+18);ctx.fillStyle=sub;ctx.strokeStyle=sub;ctx.lineWidth=1.9;ctx.lineCap='round';
    ctx.fill(new Path2D('M1 5H4L9 1V15L4 11H1Z'));ctx.stroke(new Path2D('M1 1L15 15'));ctx.restore()
   }
-  label(clock(m.time),373,y+25,12,sub,400,'right');
+  label(clock(m.time),373,y+25,12,sub,400,'right',85,'time');
   messageText(m.body,80,y+53,14,sub,400,243);
   if(m.n>0){let count=m.n>999?'999+':String(m.n),width=Math.max(22,12+count.length*7);
   box(374-width,y+42,width,22,11,m.muted?sub:accent);label(count,374-width/2,y+54,12,p.theme===11?contrastInk(m.muted?sub:accent,bar):bar,700,'center')}
@@ -163,7 +163,7 @@ function inboxBody(start,end){
 }
 function inboxHeader(fg,mut,accent){
  const cy=barH-68;
- label(roomName(),18,cy,25,fg,700,'left',260);
+ label(roomName(),18,cy,25,fg,700,'left',260,'title');
  glyph('edit',304,cy-11,22,fg);glyph('sliders',348,cy-11,22,fg);
  box(16,barH-44,W-32,33,12,fg+'12');
  glyph('search',27,barH-36,17,mut);label('搜尋',51,barH-27,14,mut);

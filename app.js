@@ -20,9 +20,15 @@ function blank(type='text',from=p.me,time=messages().at(-1)?.time||p.now){
 function startDB(){
  try{let q=indexedDB.open('chatStudioLocal:'+new URL('.',location.href).pathname,1);
  q.onupgradeneeded=()=>q.result.createObjectStore('project');
- q.onerror=noSave;q.onsuccess=()=>{db=q.result;let r=db.transaction('project').objectStore('project').get('current');
- r.onsuccess=()=>{if(r.result&&!latestSave){try{p=validate(r.result);resetUI()}catch{noSave();return}}if(!latestSave)$('#saved').innerHTML=ic('check',15)+(r.result?'已載入草稿':'本機自動儲存')};
- r.onerror=noSave;if(latestSave)save()}
+ q.onerror=noSave;q.onsuccess=()=>{
+  db=q.result;
+  if(latestSave){save();return}
+  loadDraft().then(saved=>{
+   if(latestSave)return;
+   if(saved){p=saved;resetUI()}
+   $('#saved').innerHTML=ic('check',15)+(saved?'已載入草稿':'本機自動儲存')
+  }).catch(noSave)
+ }
  }catch{noSave()}
 }
 function noSave(){$('#saved').textContent='請另存專案';toast('瀏覽器無法儲存草稿，請用「專案」另存 JSON。')}
@@ -32,9 +38,47 @@ function save(){
  saveTimer=setTimeout(()=>persist(seq),200);
  $('[data-do=undo]').disabled=!back.length;$('[data-do=redo]').disabled=!ahead.length
 }
-function persist(seq){
+// Store the font separately. An atomic read/write transaction also handles
+// another open tab replacing the draft since this tab's last edit.
+const fontIds=new WeakMap();
+function loadDraft(){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('project'),store=tx.objectStore('project');
+  const meta=store.get('current'),font=store.get('font');
+  tx.onabort=()=>reject(tx.error);
+  tx.oncomplete=()=>{
+   try{
+    const value=meta.result;
+    if(value?.fontKey){
+     if(!font.result)throw Error('缺少字體');
+     value.fontData=font.result;fontIds.set(value.fontData,value.fontKey)
+    }
+    resolve(value?validate(value):null)
+   }catch(e){reject(e)}
+  }
+ })
+}
+function writeDraft(project){
+ return new Promise((resolve,reject)=>{
+  const {fontData,...meta}=project;
+  if(fontData&&!fontIds.has(fontData))fontIds.set(fontData,uid());
+  const key=fontData?fontIds.get(fontData):'';
+  const tx=db.transaction('project','readwrite'),store=tx.objectStore('project'),previous=store.get('current');
+  previous.onsuccess=()=>{
+   if((previous.result?.fontKey||'')!==key){
+    if(fontData)store.put(fontData,'font');else store.delete('font')
+   }
+   store.put({...meta,fontData:'',fontKey:key},'current')
+  };
+  tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)
+ })
+}
+async function persist(seq){
  if(!db){noSave();return}
- try{let q=db.transaction('project','readwrite');q.objectStore('project').put(p,'current');q.oncomplete=()=>{if(seq===latestSave)$('#saved').innerHTML=ic('check',15)+'已自動儲存'};q.onabort=noSave}catch{noSave()}
+ try{
+  await writeDraft(snapshot());
+  if(seq===latestSave)$('#saved').innerHTML=ic('check',15)+'已自動儲存'
+ }catch{if(seq===latestSave)noSave()}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&db&&latestSave){clearTimeout(saveTimer);persist(latestSave)}});
 let lastField='',lastEditTime=0;
@@ -42,7 +86,7 @@ function record(k=''){
  if(!k||k!==lastField||Date.now()-lastEditTime>900){back.push(snapshot());if(back.length>40)back.shift()}
  ahead=[];lastField=k;lastEditTime=Date.now()
 }
-function resetUI(){syncFont();pendingDraft=null;editing='';draft=blank();$('#scroll').scrollTop=0;refresh()}
+function resetUI(){if(!p.fontData)mountFont('',null);prepareTypography();pendingDraft=null;editing='';draft=blank();$('#scroll').scrollTop=0;refresh()}
 function historyStep(forward){
  const source=forward?ahead:back;if(!source.length)return;
  (forward?back:ahead).push(snapshot());p=source.pop();rememberColors();lastField='';save();resetUI()
@@ -86,7 +130,8 @@ function settings(){
  <div class="block">${select('聊天背景','wall',p.wall,[['forest','星夜山林'],['sky','塗鴉圖案'],['none','純色'],['custom','自訂圖片']],'p')}
  ${p.wall==='none'?solidControls():''}${p.wall==='custom'?mediaPanel('bg',p.bg,'選一張聊天背景'):''}${p.wall!=='none'?range('背景圖不透明度','opacity',0,100,'%'):''}</div>
  <div class="block"><h3>訊息樣式</h3>${fontControls()}${range('文字大小','size',12,23,' px')+range('字距','tracking',-1,6,' px')+range('訊息間距','gap',2,36,' px')+range('氣泡圓角','round',0,23,' px')+range('貼圖尺寸','sticker',70,220,' px')}</div>
- <div class="block">${btn('tab:status','phone','編輯手機狀態列','full')}</div>`
+ <div class="block">${btn('tab:status','phone','編輯手機狀態列','full')}</div>`;
+ if(tab==='look')checkHarbor()
 }
 function fields(){
  let d=draft;
@@ -246,7 +291,7 @@ function memberDialog(){
 function projectDialog(){
  show('專案管理',`<div class="menu">${btn('new','plus','建立空白聊天室')+btn('clearChat','trash','清空目前對話，保留角色')+btn('sample','chat','重置為預設範例')+btn('saveJSON','save','另存專案（JSON）')+btn('openJSON','folder','開啟專案（JSON）')}</div>
  <p class="hint">自動儲存只保留此瀏覽器最近一份草稿。要切換故事或裝置，請先另存專案。檔案會包含所有角色、訊息和圖片。</p>
- <p class="hint">對話工坊 1.2.0　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
+ <p class="hint">對話工坊 1.3.0　·　<span id="offline">${location.protocol==='file:'?'本機檔案模式':'正在確認離線狀態'}</span></p>`,'project');
  if(location.protocol!=='file:')cachesReady().then(ok=>{if($('#offline'))$('#offline').textContent=ok?'可離線開啟':'尚未完成離線快取'})
 }
 function confirmBox(title,body,act){
@@ -317,7 +362,9 @@ function validate(o){
  if(o?.version!==1||!Array.isArray(o.people)||o.people.length<2||!Array.isArray(o.msg))bad();
  if(o.theme===6&&!Object.hasOwn(o,'customColors'))o={...o,theme:10};
  let base=sample(true),out={};o={...extraDefaults(o.people,true),...o};
- for(let [k,v] of Object.entries(base)){if(typeof o[k]!==typeof v)bad();out[k]=o[k]}
+ for(let [k,v] of Object.entries(base)){if(k!=='fontData'&&typeof o[k]!==typeof v)bad();out[k]=o[k]}
+ if(!faceScopes.some(([id])=>id===o.fontScope)||!emojiChoices.some(([id])=>id===o.emojiStyle))bad();
+ if(typeof o.fontData==='string'&&o.fontData)out.fontData=o.fontData=unpackLegacyFont(o.fontData);
  if(!validColors(o.customColors)||(o.solid&&!isColor(o.solid))||!validFontInfo(o))bad();
  if(!(Object.hasOwn(faces,o.face)||o.face==='local'&&o.fontData)||!['group','private'].includes(o.mode)||!validTime(o.now)||!['custom','none','sky','forest'].includes(o.wall))bad();
  for(let [k,min,max] of [['groupTotal',0,99999],['size',12,23],['gap',2,36],['tracking',-1,6],['theme',0,11],['battery',0,100],['opacity',0,100],['round',0,23],['sticker',70,220]])if(!Number.isInteger(o[k])||o[k]<min||o[k]>max)bad();
@@ -338,7 +385,7 @@ function validate(o){
 }
 $('#json').onchange=async ev=>{
  let f=ev.target.files[0];ev.target.value='';if(!f)return;
- try{let o=validate(JSON.parse(await f.text()));record();p=o;save();resetUI();toast('已開啟專案')}catch{toast('無法開啟專案，請選擇對話工坊匯出的 JSON。')}
+ try{let o=await readProject(f);record();p=o;save();resetUI();toast('已開啟專案')}catch{toast('無法開啟專案，請選擇對話工坊匯出的 JSON。')}
 };
 let outputURL='',exportJob=0,outputBlob=null;
 function releasePreview(){
@@ -364,7 +411,7 @@ async function dimensions(){
  const part=all.slice(a-1,z);
  const srcs=[...new Set([...persons().map(a=>a.pic),...part.map(m=>m.media),p.wall==='custom'?p.bg:''].filter(Boolean))];
  await Promise.all(srcs.map(async src=>{if(!getImage(src))await cache.get(src).decode()}));
- if(p.face==='local'&&!await syncFont())throw Error('本機字體載入失敗，請重新匯入或選擇其他字體。');
+ await prepareTypography();
  await document.fonts.ready;
  if(job!==exportJob||!modal.open)return;
  const c=document.createElement('canvas');ctx=c.getContext('2d');layout(part);
@@ -421,7 +468,7 @@ document.addEventListener('input',ev=>{
  if(k==='battery')val=Math.min(100,Math.max(0,Math.round(val)));
  record(k);if(k==='me'&&val===p.peer)p.peer=p.me;p[k]=val;
  if(el.type==='range')$('#v'+k).textContent=val+el.dataset.unit;
- if(k==='face'&&val==='local')syncFont();
+ if(k==='face'||k==='emojiStyle'){measured.clear();prepareTypography()}
  if(['me','peer','wall','dual'].includes(k))refresh();else schedulePaint();save()
  }else if((k=el.dataset.d)){
  draft[k]=val;
@@ -490,7 +537,7 @@ document.addEventListener('click',ev=>{
  case 'replace':
  record();if(x==='clearChat'){if(p.inbox)p.rooms=[];else{let list=new Set(messages());p.msg=p.msg.filter(m=>!list.has(m))}}
  else p=sample(x==='new');if(x==='sample'){auto=false;zoom=0;tab='room';$('#setup').scrollTop=0;$('#compose').scrollTop=0}modal.close();save();resetUI();device('studio');break;
- case 'saveJSON':download(new Blob([JSON.stringify(p)],{type:'application/json'}),filename()+'.json');modal.close();break;
+ case 'saveJSON':saveProjectFile(b);break;
  case 'openJSON':modal.close();$('#json').click();break;
  case 'export':exportDialog();break;
  case 'png':exportPNG();break;
@@ -511,4 +558,4 @@ $('header .primary').innerHTML=ic('download')+'<span>匯出 PNG</span>';$('heade
 $('.actions').insertAdjacentHTML('afterbegin',btn('sample',null,'重置範例','sampleReset','重置為預設範例'));
 $('#tools').innerHTML=`<div class="line">${ic('eye',19)}即時預覽</div><div class="line zoom">${btn('zoom:out','minus','','bare','縮小')}<button id="zoompct" class="bare" data-do="zoom:fit" title="符合視窗"></button>${btn('zoom:in','plus','','bare','放大')}<i class="divider"></i>${btn('zoom:fit','fit','','bare','符合視窗')}</div>`;
 installExtras();new ResizeObserver(schedulePaint).observe($('#desk'));
-draft=blank();device('studio');refresh();startDB();
+typographyEvents();prepareTypography();draft=blank();device('studio');refresh();startDB();
